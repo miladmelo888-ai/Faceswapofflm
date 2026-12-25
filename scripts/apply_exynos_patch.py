@@ -328,7 +328,65 @@ if not importer.is_file():
 target.parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(importer, target)
 
-print("Applied Exynos-only ncnn source changes.")
+# Add a document-picker entry point to import a locally stored, hash-verified ZIP pack.
+settings = android / "app/src/main/java/com/facefusion/mobile/ui/SettingsScreen.kt"
+edit(settings, [
+("""import androidx.compose.runtime.saveable.rememberSaveable""", """import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.facefusion.mobile.LocalModelPackImporter"""),
+("""    var confirming by remember { mutableStateOf<ModelRow?>(null) }
+
+    // SUB-TABS.""", """    var confirming by remember { mutableStateOf<ModelRow?>(null) }
+    val context = LocalContext.current
+    val importScope = rememberCoroutineScope()
+    var importMessage by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val modelPackPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            importing = true
+            importMessage = null
+            importScope.launch {
+                val outcome = runCatching {
+                    withContext(Dispatchers.IO) {
+                        LocalModelPackImporter.import(context, uri)
+                    }
+                }
+                importing = false
+                importMessage = outcome.fold(
+                    { "Imported ${it.imported.size} model files (${mb(it.totalBytes)})." },
+                    { "Import failed: ${it.message ?: "invalid model pack"}" }
+                )
+            }
+        }
+    }
+
+    // SUB-TABS."""),
+("""        if (tab == 0) {
+        // ---------------------------------------------------------------- models""", """        if (tab == 0) {
+        // ---------------------------------------------------------------- models
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Offline model pack", style = MaterialTheme.typography.titleSmall)
+                Text("Choose a ZIP pack with manifest.json and SHA-256 hashes. Files are checked before installation.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { modelPackPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    enabled = !importing && !ModelDownload.running) {
+                    Text(if (importing) "Importing…" else "Import model pack (.zip)")
+                }
+                importMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }""")
+])
+
+print("Applied Exynos-only ncnn source changes and offline model-pack UI.")
 
 # This script is intentionally idempotence-guarded: it aborts rather than silently patching drifted sources.
 # CI retry marker: Android SDK setup now uses the runner's preinstalled command-line tools directly.
