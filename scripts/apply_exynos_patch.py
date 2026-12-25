@@ -355,7 +355,7 @@ import com.facefusion.mobile.LocalModelPackImporter"""),
             importScope.launch {
                 val outcome = runCatching {
                     withContext(Dispatchers.IO) {
-                        LocalModelPackImporter.import(context, uri)
+                        LocalModelPackImporter.importPack(context, uri)
                     }
                 }
                 importing = false
