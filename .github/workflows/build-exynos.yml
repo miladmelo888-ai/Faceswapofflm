@@ -44,6 +44,24 @@ jobs:
           chmod +x source/work/android/gradlew
           python3 scripts/apply_exynos_patch.py source
 
+      - name: Package original Android sources for offline-port implementation
+        run: |
+          mkdir -p source-audit
+          cp -a source/work/android/app/src/main source-audit/main
+          cp source/work/android/app/build.gradle.kts source-audit/
+          cp source/work/android/settings.gradle.kts source-audit/ 2>/dev/null || true
+          cp source/work/android/build.gradle.kts source-audit/ 2>/dev/null || true
+          cp source/work/android/gradle.properties source-audit/ 2>/dev/null || true
+          find source-audit -type f -print | sort
+
+      - name: Upload source audit bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ff-android-source-audit
+          path: source-audit/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build ncnn for Android ARM64 (Vulkan + CPU)
         env:
           NCNN_ROOT: ${{ runner.temp }}/ncnn
