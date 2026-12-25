@@ -1,4 +1,4 @@
-name: Exynos ncnn debug build
+name: Exynos ncnn debug build # rebuild after importer API fix
 
 on:
   workflow_dispatch:
