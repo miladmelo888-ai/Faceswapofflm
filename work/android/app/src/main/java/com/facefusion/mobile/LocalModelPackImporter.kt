@@ -38,7 +38,7 @@ object LocalModelPackImporter {
         return output.toByteArray()
     }
 
-    fun import(context: Context, uri: Uri): Result {
+    fun importPack(context: Context, uri: Uri): Result {
         val root = ModelPaths.dir(context)
         val staging = File(root, ".import-${System.nanoTime()}").apply {
             check(mkdirs()) { "Cannot create model staging directory" }
