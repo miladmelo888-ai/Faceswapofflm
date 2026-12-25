@@ -1,0 +1,306 @@
+--- a/work/android/app/src/main/cpp/CMakeLists.txt
++++ b/work/android/app/src/main/cpp/CMakeLists.txt
+@@ -1,16 +1,28 @@
+ cmake_minimum_required(VERSION 3.22.1)
+ project(ffnative)
+ 
++option(FFNN_EXYNOS_ONLY "Build ncnn-only runtime without Qualcomm QNN SDK" OFF)
++option(FF_NCNN "Link the ncnn backend for non-Qualcomm parts" OFF)
++if(FFNN_EXYNOS_ONLY AND NOT FF_NCNN)
++    message(FATAL_ERROR "FFNN_EXYNOS_ONLY requires FF_NCNN=ON")
++endif()
++
+ # The same four objects the headless CLI links (work/native/ffswap_main.cpp), plus the JNI
+ # bridge.  Keeping them identical is what makes the CLI a valid harness for the app.
+-add_library(ffnative SHARED ffjni.cpp ffpipe.cpp ffcv.cpp ffqnn.cpp
+-                            ffnn.cpp ffnn_qnn.cpp ffaudio.cpp ffportrait.cpp)
++set(FFNATIVE_SOURCES ffjni.cpp ffpipe.cpp ffcv.cpp ffnn.cpp ffaudio.cpp ffportrait.cpp)
++if(NOT FFNN_EXYNOS_ONLY)
++    list(APPEND FFNATIVE_SOURCES ffqnn.cpp ffnn_qnn.cpp)
++endif()
++add_library(ffnative SHARED ${FFNATIVE_SOURCES})
+ 
+ # Both roots are needed: ffqnn.cpp includes "QNN/QnnBackend.h", while the SDK's own
+ # sub-headers include their siblings unqualified.
+-target_include_directories(ffnative PRIVATE
+-    ${CMAKE_CURRENT_SOURCE_DIR}/include
+-    ${CMAKE_CURRENT_SOURCE_DIR}/include/QNN)
++target_include_directories(ffnative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
++if(NOT FFNN_EXYNOS_ONLY)
++    target_include_directories(ffnative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/QNN)
++else()
++    target_compile_definitions(ffnative PRIVATE FFNN_EXYNOS_ONLY)
++endif()
+ 
+ # The QNN backend is dlopen'd at runtime from the app's nativeLibraryDir, never linked, so
+ # no QNN .so is needed at build time and the build is independent of the HTP variant.
+@@ -30,7 +42,6 @@
+ # `NCNN_DIR` holds the flattened staging: lib/*.a and one include/ carrying BOTH ncnn header
+ # roots (the source tree's net.h and the build tree's generated platform.h / layer
+ # registries, which ncnn's own headers include unqualified).
+-option(FF_NCNN "Link the ncnn backend for non-Qualcomm parts" OFF)
+ set(NCNN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../ncnn" CACHE PATH "staged ncnn tree")
+ if(FF_NCNN)
+     if(NOT EXISTS "${NCNN_DIR}/lib/libncnn.a")
+         message(FATAL_ERROR "FF_NCNN=ON but no ${NCNN_DIR}/lib/libncnn.a -- run work/android/stage_ncnn.sh from WSL")
+     endif()
+--- a/work/android/app/src/main/cpp/ffnn.cpp
++++ b/work/android/app/src/main/cpp/ffnn.cpp
+@@ -8,10 +8,13 @@
+ #include <cstdlib>
+ #include <cstring>
+ 
++#ifndef FFNN_EXYNOS_ONLY
+ #include "ffqnn.h"
++#endif
+ 
+ namespace ffnn {
+ 
++#ifndef FFNN_EXYNOS_ONLY
+ // Implemented in ffnn_qnn.cpp.
+ bool qnnInit(const InitSpec&);
+ Handle qnnOpen(const std::string&);
+@@ -22,6 +25,8 @@
+ void qnnUseTier(const std::string&);
+ const std::string& qnnTier();
+ 
++#endif
++
+ #ifdef FFNN_HAVE_NCNN
+ // Implemented in ffnn_ncnn.cpp.
+ bool ncnnInit(const InitSpec&);
+@@ -40,7 +45,11 @@
+ #endif
+ 
+ namespace {
++#ifdef FFNN_EXYNOS_ONLY
++Backend g_active = Backend::Ncnn;
++#else
+ Backend g_active = Backend::Qnn;
++#endif
+ bool g_ready = false;
+ 
+@@ -67,6 +76,9 @@
+   if (b == Backend::Auto) {
++#ifdef FFNN_EXYNOS_ONLY
++    return init(Backend::Ncnn, spec);
++#else
+     // FFBACKEND=ncnn|qnn forces one, for TESTING on a device that has both.
+@@ -76,12 +88,21 @@
+     if (init(Backend::Qnn, spec)) return true;
+     return init(Backend::Ncnn, spec);
++#endif
+   }
++#ifdef FFNN_EXYNOS_ONLY
++  if (b == Backend::Qnn) { g_active = Backend::Ncnn; g_ready = false; return false; }
++#endif
+   g_active = b;
+   switch (b) {
+     case Backend::Qnn:
++#ifndef FFNN_EXYNOS_ONLY
+       g_ready = qnnInit(spec);
+       return g_ready;
++#else
++      g_ready = false;
++      return false;
++#endif
+@@ -107,7 +128,12 @@
+   switch (g_active) {
+-    case Backend::Qnn: inner = qnnOpen(logicalName); break;
++    case Backend::Qnn:
++#ifndef FFNN_EXYNOS_ONLY
++      inner = qnnOpen(logicalName); break;
++#else
++      return nullptr;
++#endif
+@@ -124,10 +150,14 @@
+ #ifdef FFNN_HAVE_NCNN
+   if (r->backend == Backend::Ncnn) ncnnRelease(r->inner);
++#ifndef FFNN_EXYNOS_ONLY
+   else ffqnn::release(r->inner);
++#endif
+ #else
++#ifndef FFNN_EXYNOS_ONLY
+   ffqnn::release(r->inner);
+ #endif
++#endif
+@@ -139,7 +169,11 @@
+ #ifdef FFNN_HAVE_NCNN
+   if (r->backend == Backend::Ncnn) return ncnnExecute(r->inner, names, data, outs);
+ #endif
++#ifndef FFNN_EXYNOS_ONLY
+   return ffqnn::execute(r->inner, names, data, outs);
++#else
++  return false;
++#endif
+@@ -148,7 +182,11 @@
+ #ifdef FFNN_HAVE_NCNN
+   if (r->backend == Backend::Ncnn) return ncnnOutputShapes(r->inner);
+ #endif
++#ifndef FFNN_EXYNOS_ONLY
+   return ffqnn::outputShapes(r->inner);
++#else
++  return {};
++#endif
+@@ -157,7 +195,11 @@
+ #ifdef FFNN_HAVE_NCNN
+   if (r->backend == Backend::Ncnn) return {};
+ #endif
++#ifndef FFNN_EXYNOS_ONLY
+   return ffqnn::outputNames(r->inner);
++#else
++  return {};
++#endif
+@@ -166,7 +208,11 @@
+ #ifdef FFNN_HAVE_NCNN
+   if (r->backend == Backend::Ncnn) return ncnnInputNames(r->inner);
+ #endif
++#ifndef FFNN_EXYNOS_ONLY
+   return ffqnn::inputNames(r->inner);
++#else
++  return {};
++#endif
+@@ -175,12 +221,21 @@
+ #ifdef FFNN_HAVE_NCNN
+   if (r->backend == Backend::Ncnn) return ncnnInputShapes(r->inner);
+ #endif
++#ifndef FFNN_EXYNOS_ONLY
+   return ffqnn::inputShapes(r->inner);
++#else
++  return {};
++#endif
+@@ -190,7 +245,12 @@
+   switch (g_active) {
+-    case Backend::Qnn: return qnnLastError();
++    case Backend::Qnn:
++#ifndef FFNN_EXYNOS_ONLY
++      return qnnLastError();
++#else
++      return "QNN is unavailable in the Exynos-only build";
++#endif
+@@ -212,7 +272,12 @@
+   switch (b) {
+-    case Backend::Qnn: return qnnDeviceInfo();
++    case Backend::Qnn:
++#ifndef FFNN_EXYNOS_ONLY
++      return qnnDeviceInfo();
++#else
++      return DeviceInfo();
++#endif
+@@ -230,7 +295,12 @@
+   switch (b) {
+-    case Backend::Qnn: return qnnChain();
++    case Backend::Qnn:
++#ifndef FFNN_EXYNOS_ONLY
++      return qnnChain();
++#else
++      return {};
++#endif
+@@ -241,7 +311,12 @@
+   switch (g_active) {
+-    case Backend::Qnn: return qnnVariantPresent(v);
++    case Backend::Qnn:
++#ifndef FFNN_EXYNOS_ONLY
++      return qnnVariantPresent(v);
++#else
++      return false;
++#endif
+@@ -253,12 +328,20 @@
+ void useVariant(const std::string& v) {
++#ifndef FFNN_EXYNOS_ONLY
+   if (g_active == Backend::Qnn) qnnUseTier(v);
++#else
++  (void)v;
++#endif
+@@ -266,7 +349,11 @@
+   static const std::string none;
++#ifndef FFNN_EXYNOS_ONLY
+   return g_active == Backend::Qnn ? qnnTier() : none;
++#else
++  return none;
++#endif
+--- a/work/android/app/src/main/cpp/ffjni.cpp
++++ b/work/android/app/src/main/cpp/ffjni.cpp
+@@ -21,7 +21,9 @@
+ #include "ffcv.h"
+ #include "ffpipe.h"
+ #include "ffnn.h"
++#ifndef FFNN_EXYNOS_ONLY
+ #include "ffqnn.h"
++#endif
+@@ -707,6 +709,10 @@
+ Java_com_facefusion_mobile_NativePipe_probeTier(JNIEnv* env, jclass, jstring jLib,
+                                                 jstring jSkel) {
++#ifdef FFNN_EXYNOS_ONLY
++  (void)jLib; (void)jSkel;
++  return env->NewStringUTF("ncnn");
++#else
+   std::string lib = jstr(env, jLib);
+@@ -715,6 +721,8 @@
+   }
+   return env->NewStringUTF(ffqnn::pickTier(ffqnn::deviceInfo()).c_str());
++#endif
+@@ -727,6 +735,12 @@
+ Java_com_facefusion_mobile_NativePipe_probeTierChain(JNIEnv* env, jclass, jstring jLib,
+                                                      jstring jSkel) {
++#ifdef FFNN_EXYNOS_ONLY
++  (void)jSkel;
++  ffnn::InitSpec spec; spec.libDir = jstr(env, jLib); spec.modelDir = spec.libDir;
++  if (!ffnn::init(ffnn::Backend::Ncnn, spec)) { g_err = ffnn::lastError(); return env->NewStringUTF(""); }
++  return env->NewStringUTF("ncnn");
++#else
+@@ -760,6 +774,7 @@
+   }
+   return env->NewStringUTF(out.c_str());
++#endif
+@@ -768,6 +783,10 @@
+ Java_com_facefusion_mobile_NativePipe_probeFp16(JNIEnv* env, jclass, jstring jLib,
+                                                 jstring jSkel, jstring jCanaryDir) {
++#ifdef FFNN_EXYNOS_ONLY
++  (void)jLib; (void)jSkel; (void)jCanaryDir;
++  return env->NewStringUTF("unknown");
++#else
+@@ -780,6 +799,7 @@
+       return env->NewStringUTF("unknown");
+   }
++#endif
+@@ -791,6 +811,11 @@
+ Java_com_facefusion_mobile_NativePipe_probeDeviceInfo(JNIEnv* env, jclass, jstring jLib,
+                                                        jstring jSkel) {
++#ifdef FFNN_EXYNOS_ONLY
++  (void)jSkel;
++  ffnn::InitSpec spec; spec.libDir = jstr(env, jLib); spec.modelDir = spec.libDir;
++  if (!ffnn::init(ffnn::Backend::Ncnn, spec)) {
++    g_err = ffnn::lastError(); return env->NewStringUTF("ok=0;backend=ncnn");
++  }
++  const auto d = ffnn::deviceInfo(ffnn::Backend::Ncnn);
++  std::string out = std::string("ok=1;backend=ncnn;gpu=") + (d.gpu ? "1" : "0");
++  if (!d.name.empty()) out += ";name=" + d.name;
++  return env->NewStringUTF(out.c_str());
++#else
+@@ -827,6 +858,7 @@
+   return env->NewStringUTF(s.c_str());
++#endif
+--- a/work/android/app/build.gradle.kts
++++ b/work/android/app/build.gradle.kts
+@@ -52,6 +52,10 @@
+ val ncnnDir = file("../ncnn")
+ val hasNcnn = File(ncnnDir, "lib/libncnn.a").exists()
++val exynosOnly = providers.gradleProperty("exynosOnly").orNull == "true"
++if (exynosOnly && !hasNcnn) {
++    throw GradleException("Exynos-only build requires staged ncnn libraries at ${ncnnDir.absolutePath}; see stage_ncnn.sh")
++}
+@@ -110,8 +114,10 @@
+-tasks.named("preBuild") {
+-    dependsOn(qnnStage)
++if (!exynosOnly) {
++    tasks.named("preBuild") { dependsOn(qnnStage) }
++} else {
++    logger.lifecycle("Building Exynos-only ncnn variant; QNN staging is disabled")
+@@ -497,6 +503,9 @@
+         if (prebuiltNativeDir == null) externalNativeBuild {
+             cmake {
+                 arguments += listOf("-DANDROID_STL=c++_shared")
++                if (exynosOnly) {
++                    arguments += listOf("-DFFNN_EXYNOS_ONLY=ON", "-DFF_NCNN=ON")
++                }
