@@ -21,7 +21,7 @@ This document records the verified state of the supplied source archive for the 
 
 The matching model set is `AbrahamPJ/facefusion-mobile-models` on Hugging Face. Its model card identifies the ncnn set as the set for non-Qualcomm devices and publishes the file manifest with byte sizes and SHA-256 hashes.
 
-The model set has mixed per-model terms. The published card lists, among others, ArcFace and InSwapper as Non-Commercial, Hyperswap 1a as ResearchRAIL, YOLOFace as GPL-3.0, and 2DFAN4 weights as research-only. FaceFusion's own model licence page also says model assets have individual licences. Do not redistribute or bundle the whole pack as though it had one permissive licence. Personal/non-commercial intent does not automatically override a model's additional research-use or other restrictions.
+The model set has mixed per-model terms. The current published model card lists YOLOFace as GPL-3.0; ArcFace and InSwapper as Non-Commercial; Hyperswap 1a as ResearchRAIL; GPEN and Wav2Lip as Non-Commercial; 2DFAN4 as MIT; NSFW-2 as Apache-2.0; and LivePortrait assets as MIT. The upstream FaceFusion assets also carry OpenRAIL-AS use restrictions. These terms are not interchangeable: in particular, a ResearchRAIL restriction is not the same as a general non-commercial licence. Do not redistribute or bundle the whole pack as though it had one permissive licence. Check the exact file and upstream licence before including any weight. Personal/non-commercial intent does not automatically override additional restrictions.
 
 ## Required engineering sequence
 
