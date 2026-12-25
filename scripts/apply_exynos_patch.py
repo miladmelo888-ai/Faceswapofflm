@@ -321,3 +321,4 @@ if (exynosOnly && !hasNcnn) {
 print("Applied Exynos-only ncnn source changes.")
 
 # This script is intentionally idempotence-guarded: it aborts rather than silently patching drifted sources.
+# CI retry marker: Android SDK setup now uses the runner's preinstalled command-line tools directly.
