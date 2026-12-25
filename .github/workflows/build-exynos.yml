@@ -1,0 +1,91 @@
+name: Exynos ncnn debug build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - work/exynos-offline-port
+    paths:
+      - "ff-android-source-clean.zip"
+      - ".github/workflows/build-exynos.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout port branch
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Extract Android source archive
+        run: |
+          mkdir -p source
+          unzip -q ff-android-source-clean.zip -d source
+          test -f source/work/android/gradlew
+          chmod +x source/work/android/gradlew
+
+      - name: Build ncnn for Android ARM64 (Vulkan + CPU)
+        env:
+          NCNN_ROOT: ${{ runner.temp }}/ncnn
+          NCNN_BUILD: ${{ runner.temp }}/ncnn/build-android-vulkan
+        run: |
+          git clone --recursive --depth 1 https://github.com/Tencent/ncnn.git "$NCNN_ROOT"
+          cmake -S "$NCNN_ROOT" -B "$NCNN_BUILD" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_NDK="$ANDROID_NDK_HOME" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-31 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNCNN_VULKAN=ON \
+            -DNCNN_SIMPLEVK=ON \
+            -DNCNN_OPENMP=ON \
+            -DNCNN_SHARED_LIB=OFF \
+            -DNCNN_BUILD_TESTS=OFF \
+            -DNCNN_BUILD_TOOLS=OFF \
+            -DNCNN_BUILD_EXAMPLES=OFF \
+            -DNCNN_BUILD_BENCHMARK=OFF
+          cmake --build "$NCNN_BUILD" --parallel 2
+
+      - name: Stage ncnn into Android project
+        working-directory: source/work/android
+        env:
+          NCNN_ROOT: ${{ runner.temp }}/ncnn
+          NCNN_BUILD: ${{ runner.temp }}/ncnn/build-android-vulkan
+        run: bash ./stage_ncnn.sh
+
+      - name: Build Exynos-only debug APK
+        working-directory: source/work/android
+        run: ./gradlew --no-daemon :app:assembleDebug -PexynosOnly=true
+
+      - name: Verify APK exists
+        run: |
+          APK=$(find source/work/android/app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" -print -quit)
+          test -n "$APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          sha256sum "$APK"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ff-android-exynos-ncnn-debug
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+          retention-days: 14
