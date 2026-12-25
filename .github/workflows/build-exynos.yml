@@ -8,6 +8,7 @@ on:
     paths:
       - "ff-android-source-clean.zip"
       - "scripts/apply_exynos_patch.py"
+      - "work/android/app/src/main/java/com/facefusion/mobile/LocalModelPackImporter.kt"
       - ".github/workflows/build-exynos.yml"
 
 permissions:
