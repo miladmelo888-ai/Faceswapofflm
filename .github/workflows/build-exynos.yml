@@ -7,6 +7,7 @@ on:
       - work/exynos-offline-port
     paths:
       - "ff-android-source-clean.zip"
+      - "scripts/apply_exynos_patch.py"
       - ".github/workflows/build-exynos.yml"
 
 permissions:
@@ -41,6 +42,7 @@ jobs:
           unzip -q ff-android-source-clean.zip -d source
           test -f source/work/android/gradlew
           chmod +x source/work/android/gradlew
+          python3 scripts/apply_exynos_patch.py source
 
       - name: Build ncnn for Android ARM64 (Vulkan + CPU)
         env:
