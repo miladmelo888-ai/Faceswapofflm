@@ -319,3 +319,5 @@ if (exynosOnly && !hasNcnn) {
 ])
 
 print("Applied Exynos-only ncnn source changes.")
+
+# This script is intentionally idempotence-guarded: it aborts rather than silently patching drifted sources.
