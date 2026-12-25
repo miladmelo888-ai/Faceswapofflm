@@ -318,6 +318,16 @@ if (exynosOnly && !hasNcnn) {
                 if (hasNcnn) {""")
 ])
 
+# Carry the verified local model-pack importer into the extracted Android source.
+import shutil
+repo_root = Path(__file__).resolve().parents[1]
+importer = repo_root / "work/android/app/src/main/java/com/facefusion/mobile/LocalModelPackImporter.kt"
+target = android / "app/src/main/java/com/facefusion/mobile/LocalModelPackImporter.kt"
+if not importer.is_file():
+    raise SystemExit(f"Missing local model-pack importer: {importer}")
+target.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(importer, target)
+
 print("Applied Exynos-only ncnn source changes.")
 
 # This script is intentionally idempotence-guarded: it aborts rather than silently patching drifted sources.
