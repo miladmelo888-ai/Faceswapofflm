@@ -24,6 +24,20 @@ object LocalModelPackImporter {
 
     data class Result(val imported: List<String>, val totalBytes: Long)
 
+    private fun ZipInputStream.readBounded(limit: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= limit) { "Manifest too large" }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
     fun import(context: Context, uri: Uri): Result {
         val root = ModelPaths.dir(context)
         val staging = File(root, ".import-${System.nanoTime()}").apply {
@@ -32,6 +46,7 @@ object LocalModelPackImporter {
         try {
             val entries = linkedMapOf<String, Pair<Long, String>>()
             var manifestSeen = false
+            val seenPayloads = mutableSetOf<String>()
             var importedBytes = 0L
             context.contentResolver.openInputStream(uri)?.use { raw ->
                 ZipInputStream(raw).use { zip ->
@@ -44,8 +59,8 @@ object LocalModelPackImporter {
                         if (name == MANIFEST) {
                             require(!manifestSeen) { "Duplicate manifest" }
                             manifestSeen = true
-                            val bytes = zip.readBytes()
-                            require(bytes.size <= MAX_MANIFEST_BYTES) { "Manifest too large" }
+                            val bytes = zip.readBounded(MAX_MANIFEST_BYTES)
+                            require(bytes.isNotEmpty()) { "Empty manifest" }
                             val json = JSONObject(bytes.toString(Charsets.UTF_8))
                             require(json.optString("format") == FORMAT &&
                                 json.optInt("version") == 1) { "Unsupported model pack" }
@@ -67,6 +82,7 @@ object LocalModelPackImporter {
                             require(entries.isNotEmpty()) { "Empty model pack" }
                         } else {
                             require(manifestSeen) { "manifest.json must be the first ZIP entry" }
+                            require(seenPayloads.add(name)) { "Duplicate ZIP payload: $name" }
                             val expected = entries[name] ?: error("Unlisted file in pack: $name")
                             val target = File(staging, name)
                             val digest = MessageDigest.getInstance("SHA-256")
@@ -94,19 +110,31 @@ object LocalModelPackImporter {
             require(manifestSeen && entries.keys.all { File(staging, it).isFile }) {
                 "Model pack is incomplete"
             }
-            // Keep any existing model until its replacement has passed all checks.
-            for (name in entries.keys) {
-                val staged = File(staging, name)
-                val destination = File(root, name)
-                val backup = File(root, ".$name.import-backup")
-                if (destination.exists()) {
-                    check(destination.renameTo(backup)) { "Cannot stage existing model: $name" }
+            // Two-phase replacement: preserve every old file until all new files are installed.
+            val backups = linkedMapOf<File, File>()
+            val installed = mutableListOf<File>()
+            try {
+                for (name in entries.keys) {
+                    val destination = File(root, name)
+                    if (destination.exists()) {
+                        val backup = File(staging, "backup-$name")
+                        check(destination.renameTo(backup)) { "Cannot stage existing model: $name" }
+                        backups[destination] = backup
+                    }
                 }
-                if (!staged.renameTo(destination)) {
+                for (name in entries.keys) {
+                    val destination = File(root, name)
+                    check(File(staging, name).renameTo(destination)) {
+                        "Cannot install model: $name"
+                    }
+                    installed.add(destination)
+                }
+            } catch (failure: Throwable) {
+                installed.forEach { it.delete() }
+                backups.forEach { (destination, backup) ->
                     if (backup.exists()) backup.renameTo(destination)
-                    error("Cannot install model: $name")
                 }
-                backup.delete()
+                throw failure
             }
             return Result(entries.keys.toList(), importedBytes)
         } finally {
