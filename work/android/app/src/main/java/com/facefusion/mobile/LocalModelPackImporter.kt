@@ -21,6 +21,14 @@ object LocalModelPackImporter {
     private const val FORMAT = "facefusion-model-pack"
     private const val MAX_MANIFEST_BYTES = 1024 * 1024
     private const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024
+    private const val MAX_PACK_BYTES = 2L * 1024 * 1024 * 1024
+    // The Exynos build loads only these ncnn graphs. Never let a self-described ZIP
+    // replace arbitrary files in the app's model directory.
+    private val NCNN_STEMS = setOf(
+        "yoloface_8n_b1", "2dfan4_heatmaps", "arcface_w600k_r50_b1",
+        "hyperswap_1a_256_fp32", "hyperswap_1b_256_fp32",
+        "hyperswap_1c_256_fp32", "gpen_ncnn", "nsfw_2_sim"
+    )
 
     data class Result(val imported: List<String>, val totalBytes: Long)
 
@@ -73,6 +81,13 @@ object LocalModelPackImporter {
                                 require(fileName.isNotBlank() && fileName == File(fileName).name &&
                                     !fileName.startsWith(".") && !fileName.contains('/') &&
                                     !fileName.contains('\\')) { "Unsafe model filename" }
+                                val suffix = when {
+                                    fileName.endsWith(".ncnn.param") -> ".ncnn.param"
+                                    fileName.endsWith(".ncnn.bin") -> ".ncnn.bin"
+                                    else -> error("Unsupported model file: $fileName")
+                                }
+                                val stem = fileName.removeSuffix(suffix)
+                                require(stem in NCNN_STEMS) { "Unknown ncnn model: $fileName" }
                                 require(size in 1..MAX_FILE_BYTES) { "Invalid model size: $fileName" }
                                 require(hash.matches(Regex("[0-9a-f]{64}"))) { "Invalid SHA-256: $fileName" }
                                 require(entries.put(fileName, size to hash) == null) {
@@ -80,6 +95,23 @@ object LocalModelPackImporter {
                                 }
                             }
                             require(entries.isNotEmpty()) { "Empty model pack" }
+                            require(entries.values.sumOf { it.first } <= MAX_PACK_BYTES) {
+                                "Model pack exceeds 2 GiB"
+                            }
+                            // Each ncnn graph is an inseparable .param/.bin pair. Importing
+                            // only half could combine weights from different revisions.
+                            val stems = entries.keys.mapNotNull { name ->
+                                when {
+                                    name.endsWith(".ncnn.param") -> name.removeSuffix(".ncnn.param")
+                                    name.endsWith(".ncnn.bin") -> name.removeSuffix(".ncnn.bin")
+                                    else -> null
+                                }
+                            }.toSet()
+                            for (stem in stems) {
+                                require("$stem.ncnn.param" in entries && "$stem.ncnn.bin" in entries) {
+                                    "Incomplete ncnn model pair: $stem"
+                                }
+                            }
                         } else {
                             require(manifestSeen) { "manifest.json must be the first ZIP entry" }
                             require(seenPayloads.add(name)) { "Duplicate ZIP payload: $name" }
