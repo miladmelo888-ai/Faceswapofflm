@@ -8,6 +8,7 @@ on:
     paths:
       - "ff-android-source-clean.zip"
       - "scripts/apply_exynos_patch.py"
+      - "scripts/verify_exynos_apk.py"
       - "work/android/app/src/main/java/com/facefusion/mobile/LocalModelPackImporter.kt"
       - ".github/workflows/build-exynos.yml"
 
@@ -102,6 +103,9 @@ jobs:
           test -n "$APK"
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
           sha256sum "$APK"
+
+      - name: Verify Exynos APK architecture and payload
+        run: python3 scripts/verify_exynos_apk.py "$APK_PATH"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
