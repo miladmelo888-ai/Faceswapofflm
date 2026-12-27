@@ -359,9 +359,12 @@ import com.facefusion.mobile.LocalModelPackImporter"""),
                     }
                 }
                 importing = false
-                importMessage = outcome.fold(
-                    { "Imported ${it.imported.size} model files (${mb(it.totalBytes)})." },
-                    { "Import failed: ${it.message ?: "invalid model pack"}" }
+                outcome.fold(
+                    {
+                        importMessage = "Imported ${it.imported.size} model files (${mb(it.totalBytes)})."
+                        onModelPackImported()
+                    },
+                    { importMessage = "Import failed: ${it.message ?: "invalid model pack"}" }
                 )
             }
         }
@@ -383,7 +386,25 @@ import com.facefusion.mobile.LocalModelPackImporter"""),
                 }
                 importMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-        }""")
+        }"""),
+("""    onDownloadSource: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {""", """    onDownloadSource: (String) -> Unit = {},
+    onModelPackImported: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {""")
+])
+
+main_activity = android / "app/src/main/java/com/facefusion/mobile/MainActivity.kt"
+edit(main_activity, [
+("""                                onDownloadModel = { m -> onDownloadTapped(m.files) },
+                                onDeleteModel = { m ->""", """                                onDownloadModel = { m -> onDownloadTapped(m.files) },
+                                onModelPackImported = {
+                                    modelsVersion++
+                                    refreshModelsMissing()
+                                    previewOptionsChanged(hard = true)
+                                },
+                                onDeleteModel = { m ->""")
 ])
 
 print("Applied Exynos-only ncnn source changes and offline model-pack UI.")
