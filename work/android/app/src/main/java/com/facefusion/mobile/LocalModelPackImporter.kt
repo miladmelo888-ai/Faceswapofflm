@@ -34,7 +34,7 @@ object LocalModelPackImporter {
     // bytes are correct. Pin the approved ncnn checker digests in the app, matching
     // ModelDownload.PINNED, so an imported pack cannot silently replace the gate.
     private val PINNED_NCNN_HASHES = mapOf(
-        "nsfw_2_sim.ncnn.param" to "6200fb9e859cfa59a596650dcdcabf4027475c931f4f9f22037ea5c761f0c629",
+        "nsfw_2_sim.ncnn.param" to "6200fb9e859cfa59dba49a104b5c2f30b4778e99e1fd8dc3989f8ea804fee7a1",
         "nsfw_2_sim.ncnn.bin" to "6fbff5ebe0919c3ed5518c2abebd08027bb4d3ffb2f37e805e5e4a3849ec67d1"
     )
 
