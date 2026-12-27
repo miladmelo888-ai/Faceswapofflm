@@ -54,9 +54,17 @@ with zipfile.ZipFile(apk) as z:
     if not dex:
         raise SystemExit("APK contains no DEX bytecode")
 
+    # Require the local model-pack importer in addition to the native runtime.
+    dex_bytes = b"".join(z.read(name) for name in sorted(dex))
+    if b"LocalModelPackImporter" not in dex_bytes:
+        raise SystemExit("APK is missing the local model-pack importer")
+    if b"Import model pack" not in dex_bytes:
+        raise SystemExit("APK is missing the model-pack import UI")
+
 print(f"APK verification passed: {apk.name}")
 print(f"  size: {apk.stat().st_size:,} bytes")
 print("  native runtime: arm64-v8a / AArch64")
 print(f"  DEX files: {len(dex)}")
 print("  model weights: external (not redistributed in APK)")
 print("  QNN/Hexagon payloads: absent")
+print("  local model-pack importer/UI: present")
