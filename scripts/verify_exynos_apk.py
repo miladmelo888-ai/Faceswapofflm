@@ -23,7 +23,7 @@ with zipfile.ZipFile(apk) as z:
         raise SystemExit("APK is missing required entries: " + ", ".join(missing))
 
     native = z.read("lib/arm64-v8a/libffnative.so")
-    if len(native) < 64 or native[:4] != b"\\x7fELF":
+    if len(native) < 64 or native[:4] != bytes((0x7f, 0x45, 0x4c, 0x46)):
         raise SystemExit("libffnative.so is not a valid ELF shared library")
     elf_class, endian = native[4], native[5]
     if elf_class != 2 or endian != 1:
